@@ -36,7 +36,8 @@ const sessionTokenSchema = z
 
 const chatHistoryItemSchema = z.object({
   role: z.enum(['user', 'assistant']),
-  content: z.string().trim().min(1).max(2000),
+  // Truncate rather than reject: a long assistant reply must not break the next turn.
+  content: z.string().trim().min(1).transform((text) => text.slice(0, 2000)),
 });
 
 const chatRequestSchema = z.object({

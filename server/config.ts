@@ -71,7 +71,7 @@ export const config = {
   appUrl,
   databaseUrl: (process.env.DATABASE_URL || '').trim(),
   groqApiKey: (process.env.GROQ_API_KEY || '').trim(),
-  groqModel: (process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim(),
+  groqModel: (process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim(),
   groqEndpoint: 'https://api.groq.com/openai/v1/chat/completions',
   jwtSecret: (process.env.JWT_SECRET || '').trim() || ephemeralJwtSecret,
   jwtExpiresIn: '8h' as const,

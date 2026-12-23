@@ -709,7 +709,7 @@ async function runTests() {
       capturedGroqSystem = payload.messages[0]?.content || '';
       return new Response(
         JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
+          model: 'openai/gpt-oss-120b',
           choices: [{ message: { content: 'नमस्कार! श्री दत्ता कन्स्ट्रक्शन्समध्ये आपले स्वागत आहे.' } }],
           usage: { prompt_tokens: 120, completion_tokens: 45 },
         }),
@@ -723,11 +723,42 @@ async function runTests() {
       language: 'mr',
     });
     assert.equal(aiRes.status, 200);
-    assert.equal(capturedGroqModel, 'llama-3.3-70b-versatile');
+    assert.equal(capturedGroqModel, 'openai/gpt-oss-120b');
     assert.match(capturedGroqSystem, /Marathi/i);
     assert.equal((aiRes.json as { provider: string }).provider, 'groq');
     assert.equal((aiRes.json as { persisted: boolean }).persisted, true);
     const sessionToken = (aiRes.json as { sessionToken: string }).sessionToken;
+
+    // 5b. Upstream failures: safe client message, diagnostic log, no key in either
+    const failureCases = [
+      { upstream: 401, expected: 502 },
+      { upstream: 404, expected: 502 },
+      { upstream: 429, expected: 429 },
+      { upstream: 500, expected: 502 },
+    ];
+    const logged: string[] = [];
+    const originalConsoleError = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(JSON.stringify(args));
+    };
+    try {
+      for (const { upstream, expected } of failureCases) {
+        setGroqFetchForTesting(async () =>
+          new Response(
+            JSON.stringify({ error: { code: `code_${upstream}`, message: 'bad key gsk_abc123 test_groq_key_placeholder' } }),
+            { status: upstream }
+          )
+        );
+        const failed = await req('POST', '/api/ai/chat', { message: 'Hello', language: 'en' });
+        assert.equal(failed.status, expected);
+        assert.doesNotMatch(failed.text, /gsk_|test_groq_key_placeholder/);
+        assert.ok(logged.at(-1)?.includes(`code_${upstream}`), 'Upstream code must be logged');
+        assert.ok(logged.at(-1)?.includes(`"status":${upstream}`), 'Upstream status must be logged');
+      }
+    } finally {
+      console.error = originalConsoleError;
+    }
+    assert.doesNotMatch(logged.join(''), /gsk_abc123|test_groq_key_placeholder/);
 
     const historyRes = await req('GET', `/api/ai/conversations/${sessionToken}`);
     assert.equal(historyRes.status, 200);
@@ -871,7 +902,7 @@ async function runTests() {
     setGroqFetchForTesting(async () => {
       return new Response(
         JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
+          model: 'openai/gpt-oss-120b',
           choices: [
             {
               message: {

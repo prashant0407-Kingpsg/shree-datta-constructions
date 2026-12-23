@@ -34,6 +34,31 @@ export class GroqUpstreamError extends Error {
   }
 }
 
+/** Strips anything key-shaped before upstream text reaches the logs. */
+function redactSecrets(text: string): string {
+  const withoutKey = config.groqApiKey ? text.split(config.groqApiKey).join('[redacted]') : text;
+  return withoutKey.replace(/gsk_[A-Za-z0-9*._-]+/g, '[redacted]').slice(0, 500);
+}
+
+async function logUpstreamFailure(response: Response): Promise<void> {
+  const raw = await response.text().catch(() => '');
+  let code: string | undefined;
+  let message = raw;
+  try {
+    const parsed = JSON.parse(raw) as { error?: { code?: string; type?: string; message?: string } };
+    code = parsed.error?.code ?? parsed.error?.type;
+    message = parsed.error?.message ?? raw;
+  } catch {
+    // Non-JSON error body: log it as plain text.
+  }
+  console.error('[groq] upstream error', {
+    status: response.status,
+    model: config.groqModel,
+    code: code ? redactSecrets(code) : undefined,
+    message: redactSecrets(message),
+  });
+}
+
 type FetchLike = typeof fetch;
 let fetchOverride: FetchLike | null = null;
 
@@ -152,13 +177,19 @@ export async function callGroqChatCompletion(params: {
         model: config.groqModel,
         messages: params.messages,
         temperature: params.temperature ?? 0.55,
-        max_tokens: params.maxTokens ?? 700,
+        // Reasoning tokens count toward this limit, so leave headroom for the visible reply.
+        max_completion_tokens: params.maxTokens ?? 1500,
+        // Only GPT-OSS accepts these; other GROQ_MODEL overrides could reject them.
+        ...(config.groqModel.startsWith('openai/gpt-oss')
+          ? { reasoning_effort: 'low', include_reasoning: false }
+          : {}),
         stream: false,
       }),
       signal: controller.signal,
     });
 
     if (!response.ok) {
+      await logUpstreamFailure(response);
       if (response.status === 401 || response.status === 403) {
         throw new GroqUpstreamError(502, 'AI service authentication failed. Verify GROQ_API_KEY.');
       }
@@ -170,12 +201,17 @@ export async function callGroqChatCompletion(params: {
 
     const data = (await response.json()) as {
       model?: string;
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
 
     const reply = data.choices?.[0]?.message?.content?.trim();
     if (!reply) {
+      console.error('[groq] empty reply', {
+        status: response.status,
+        model: config.groqModel,
+        finishReason: data.choices?.[0]?.finish_reason,
+      });
       throw new GroqUpstreamError(502, 'AI service returned an empty response.');
     }
 
@@ -194,6 +230,10 @@ export async function callGroqChatCompletion(params: {
     if ((error as Error).name === 'AbortError') {
       throw new GroqUpstreamError(504, 'AI assistant request timed out. Please try again.');
     }
+    console.error('[groq] request failed', {
+      model: config.groqModel,
+      message: redactSecrets((error as Error).message),
+    });
     throw new GroqUpstreamError(502, 'Could not reach the Groq AI service.');
   } finally {
     clearTimeout(timeout);

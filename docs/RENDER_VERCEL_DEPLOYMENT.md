@@ -27,7 +27,7 @@ This guide covers deploying the **Node.js + Express + Supabase PostgreSQL + Groq
 
 1. Sign in to **console.groq.com** and generate an API key (`gsk_...`).
 2. Store it **only** on the Render backend server as `GROQ_API_KEY` (never in HTML/frontend code).
-3. Model is pre-configured to **`llama-3.3-70b-versatile`** (Marathi, Hindi, and English). You can override it anytime via `GROQ_MODEL`.
+3. Model is pre-configured to **`openai/gpt-oss-120b`** (Marathi, Hindi, and English). You can override it anytime via `GROQ_MODEL`.
 
 ---
 
@@ -48,7 +48,7 @@ This guide covers deploying the **Node.js + Express + Supabase PostgreSQL + Groq
 | `NODE_ENV` | `production` | Enables production cookie/CORS posture |
 | `DATABASE_URL` | `postgres://...pooler.supabase.com:6543/postgres?sslmode=require` | Supabase Transaction Pooler URI |
 | `GROQ_API_KEY` | `gsk_...` | Server-only Groq key for RUTUILOVEX AI |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` | Marathi, Hindi & English model |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Marathi, Hindi & English model |
 | `JWT_SECRET` | *(generate 64-char random hex)* | Example: `openssl rand -hex 32` |
 | `CORS_ORIGINS` | `https://your-site.vercel.app` | Exact Vercel origin (no trailing slash) |
 | `ADMIN_EMAIL` | `admin@shreedatta.com` | Primary admin login email |
