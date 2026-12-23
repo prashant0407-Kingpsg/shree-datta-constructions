@@ -624,24 +624,34 @@ async function runTests() {
     assert.equal((health1.json as { services: { aiAssistant: { provider: string } } }).services.aiAssistant.provider, 'groq');
     assert.equal((health1.json as { services: { database: { configured: boolean } } }).services.database.configured, false);
 
-    // 2. Connected website copy served at `/` WITHOUT legacy hardcoded password
-    const rootPage = await req('GET', '/');
-    assert.equal(rootPage.status, 200);
-    assert.match(rootPage.text, /Shree Datta Constructions/);
-    assert.match(rootPage.text, /RUTUILOVEX AI/);
-    assert.match(rootPage.text, /\/site\/app\.js/);
-    assert.match(rootPage.text, /id="loginFullName"/);
-    assert.match(rootPage.text, /placeholder="Enter your full name"/);
-    assert.match(rootPage.text, /https:\/\/www\.instagram\.com\/shree_dattaconstructions\//);
-    assert.match(rootPage.text, /rel="noopener noreferrer"/);
-    assert.doesNotMatch(rootPage.text, /Rhutika0704/);
+    // 2. React SPA root HTML + preserved legacy /site archive WITHOUT hardcoded password
+    const fs = await import('node:fs');
+    const pathMod = await import('node:path');
+    const rootIndexPath = pathMod.resolve(process.cwd(), 'index.html');
+    assert.ok(fs.existsSync(rootIndexPath), 'Expected root React SPA index.html');
+    const rootIndexHtml = fs.readFileSync(rootIndexPath, 'utf8');
+    assert.match(rootIndexHtml, /<div id="root"><\/div>/);
+    assert.match(rootIndexHtml, /Shree Datta Constructions/);
+    assert.match(rootIndexHtml, /og:title/);
+    assert.doesNotMatch(rootIndexHtml, /Rhutika0704/);
+
+    const legacySitePage = await req('GET', '/site/index.html');
+    assert.equal(legacySitePage.status, 200);
+    assert.match(legacySitePage.text, /Shree Datta Constructions/);
+    assert.match(legacySitePage.text, /RUTUILOVEX AI/);
+    assert.match(legacySitePage.text, /\/site\/app\.js/);
+    assert.match(legacySitePage.text, /id="loginFullName"/);
+    assert.match(legacySitePage.text, /placeholder="Enter your full name"/);
+    assert.match(legacySitePage.text, /https:\/\/www\.instagram\.com\/shree_dattaconstructions\//);
+    assert.match(legacySitePage.text, /rel="noopener noreferrer"/);
+    assert.doesNotMatch(legacySitePage.text, /Rhutika0704/);
 
     const appJsRes = await req('GET', '/site/app.js');
     assert.equal(appJsRes.status, 200);
     assert.doesNotMatch(appJsRes.text, /Rhutika0704/);
     assert.doesNotMatch(appJsRes.text, /assets\/images\/.+\.jpg/);
 
-    assert.match(rootPage.text, /\/assets\/aistudio\/hero-bg_87be00ca\.jpeg/);
+    assert.match(legacySitePage.text, /\/assets\/aistudio\/hero-bg_87be00ca\.jpeg/);
     const photoPaths = [
       '/assets/aistudio/hero-bg_87be00ca.jpeg',
       '/assets/aistudio/residential-family-home_f1d9f9bd.jpg',

@@ -165,8 +165,7 @@ export function createApp(): Express {
   // Unknown API routes return clean JSON 404
   app.use('/api', notFoundHandler);
 
-  // Mount the connected copy of the website (preserving /public/assets/aistudio/index-3_69916da0.html
-  // untouched as the original backup archive).
+  // Preserve legacy static copy at /site and uploaded media at /assets without deleting backups.
   const candidateSiteDirs = [
     path.resolve(__dirname, 'public', 'site'),
     path.resolve(__dirname, '..', 'public', 'site'),
@@ -188,22 +187,6 @@ export function createApp(): Express {
 
   if (resolvedSiteDir) {
     app.use('/site', express.static(resolvedSiteDir, { maxAge: '1h', etag: true }));
-    app.get('/', (_req, res) => {
-      res.sendFile(path.join(resolvedSiteDir, 'index.html'));
-    });
-  } else {
-    const fallbackHtml = path.resolve(
-      __dirname,
-      'public',
-      'assets',
-      'aistudio',
-      'index-3_69916da0.html'
-    );
-    if (fs.existsSync(fallbackHtml)) {
-      app.get('/', (_req, res) => {
-        res.sendFile(fallbackHtml);
-      });
-    }
   }
 
   // Centralized error handler
@@ -212,13 +195,31 @@ export function createApp(): Express {
   return app;
 }
 
+function resolveSpaDistDir(): string | null {
+  const candidates = [
+    path.resolve(__dirname, '..', 'dist'),
+    path.resolve(__dirname, 'dist'),
+  ];
+  return candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) ?? null;
+}
+
+function resolveRootIndexHtml(): string | null {
+  const distDir = resolveSpaDistDir();
+  if (distDir) return path.join(distDir, 'index.html');
+  const rootCandidates = [
+    path.resolve(__dirname, 'index.html'),
+    path.resolve(__dirname, '..', 'index.html'),
+  ];
+  return rootCandidates.find((file) => fs.existsSync(file)) ?? null;
+}
+
 async function startServer(): Promise<void> {
   await ensureDatabaseSchema();
   await syncEnvAdminAccount();
 
   const app = createApp();
 
-  // Mount Vite middleware in development strictly for non-API routes without altering frontend source.
+  // Mount Vite middleware in development for the React SPA while keeping /api, /site, and /assets untouched.
   if (!config.isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -226,22 +227,34 @@ async function startServer(): Promise<void> {
       appType: 'spa',
     });
     app.use((req, res, next) => {
-      if (req.path.startsWith('/api') || req.path === '/') {
+      if (
+        req.path.startsWith('/api') ||
+        req.path.startsWith('/site') ||
+        req.path.startsWith('/assets')
+      ) {
         next();
         return;
       }
       vite.middlewares(req, res, next);
     });
   } else {
-    const distDir = path.resolve(__dirname, '..', 'dist');
-    const altDistDir = path.resolve(__dirname, 'dist');
-    const staticDir = fs.existsSync(path.join(distDir, 'index.html'))
-      ? distDir
-      : fs.existsSync(path.join(altDistDir, 'index.html'))
-        ? altDistDir
-        : null;
+    const staticDir = resolveSpaDistDir();
     if (staticDir) {
-      app.use(express.static(staticDir));
+      app.use(express.static(staticDir, { index: 'index.html', etag: true }));
+      app.get(/^\/(?!api(?:\/|$)|site(?:\/|$)|assets(?:\/|$)).*/, (req, res, next) => {
+        if (path.extname(req.path)) {
+          next();
+          return;
+        }
+        res.sendFile(path.join(staticDir, 'index.html'));
+      });
+    } else {
+      const rootHtml = resolveRootIndexHtml();
+      if (rootHtml) {
+        app.get('/', (_req, res) => {
+          res.sendFile(rootHtml);
+        });
+      }
     }
   }
 
