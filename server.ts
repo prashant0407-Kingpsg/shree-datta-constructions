@@ -26,22 +26,38 @@ export function createApp(): Express {
   // Required behind Render / Cloud Run reverse proxies for accurate client IP & rate limiting.
   app.set('trust proxy', 1);
 
-  // Security headers tuned so the untouched existing HTML site still loads its fonts/icons/maps.
+  // Security headers tuned for fonts/icons/maps and reverse-proxy / iframe hosting.
   app.use(
     helmet({
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: false,
       frameguard: false,
     })
   );
 
-  // Strict allowlisted CORS (never wildcard '*' on credentialed endpoints).
-  app.use(
+  // Strict allowlisted CORS scoped to /api, always permitting same-origin requests
+  // (including custom domains such as *.ai.studio behind reverse proxies).
+  app.use('/api', (req, res, next) => {
+    const forwardedHost = req.headers['x-forwarded-host'];
+    const hostHeader =
+      typeof forwardedHost === 'string' && forwardedHost.trim().length > 0
+        ? forwardedHost.split(',')[0].trim().toLowerCase()
+        : (req.headers.host || '').trim().toLowerCase();
+
     cors({
       origin(origin, callback) {
         if (!origin) {
           callback(null, true);
           return;
+        }
+        try {
+          if (hostHeader && new URL(origin).host.toLowerCase() === hostHeader) {
+            callback(null, true);
+            return;
+          }
+        } catch {
+          // Malformed Origin header falls through to allowlist rejection.
         }
         if (isOriginAllowed(origin)) {
           callback(null, true);
@@ -52,8 +68,8 @@ export function createApp(): Express {
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'X-Requested-With'],
-    })
-  );
+    })(req, res, next);
+  });
 
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
@@ -218,9 +234,11 @@ async function startServer(): Promise<void> {
   await syncEnvAdminAccount();
 
   const app = createApp();
+  const isCompiledServer = path.extname(__filename) === '.js';
+  const serveProductionBuild = config.isProduction || isCompiledServer;
 
   // Mount Vite middleware in development for the React SPA while keeping /api, /site, and /assets untouched.
-  if (!config.isProduction) {
+  if (!serveProductionBuild) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },

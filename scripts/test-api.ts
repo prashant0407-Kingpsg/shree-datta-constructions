@@ -624,6 +624,24 @@ async function runTests() {
     assert.equal((health1.json as { services: { aiAssistant: { provider: string } } }).services.aiAssistant.provider, 'groq');
     assert.equal((health1.json as { services: { database: { configured: boolean } } }).services.database.configured, false);
 
+    // 1b. Same-origin custom-domain Origin headers must pass on /api and assets; untrusted cross-origin /api must stay 403
+    const sameOriginHealth = await req('GET', '/api/health', undefined, {
+      Origin: 'https://shree-datta0704.ai.studio',
+      'X-Forwarded-Host': 'shree-datta0704.ai.studio',
+    });
+    assert.equal(sameOriginHealth.status, 200);
+
+    const sameOriginAsset = await fetch(`${baseUrl}/assets/aistudio/hero-bg_87be00ca.jpeg`, {
+      headers: { Origin: 'https://shree-datta0704.ai.studio' },
+    });
+    assert.equal(sameOriginAsset.status, 200);
+
+    const crossOriginBlocked = await req('GET', '/api/health', undefined, {
+      Origin: 'https://evil.example.com',
+      'X-Forwarded-Host': 'shree-datta0704.ai.studio',
+    });
+    assert.equal(crossOriginBlocked.status, 403);
+
     // 2. React SPA root HTML + preserved legacy /site archive WITHOUT hardcoded password
     const fs = await import('node:fs');
     const pathMod = await import('node:path');
